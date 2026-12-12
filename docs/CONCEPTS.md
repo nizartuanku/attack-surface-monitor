@@ -54,8 +54,8 @@ That sounds like a small change, right up until the day the thing that was added
 ## Try it yourself — 15 minutes
 The free Apache-2.0 edition on GitHub runs the same engine, one domain, with no time limit.
 ```
-curl -LO https://github.com/nizartuanku/attack-surface-monitor/releases/latest/download/asm-free-0.1.6-linux-amd64.tar.gz
-curl -LO https://github.com/nizartuanku/attack-surface-monitor/releases/latest/download/SHA256SUMS
+curl -LO https://github.com/nizartuanku/attack-surface-monitor/releases/download/v0.1.6/asm-free-0.1.6-linux-amd64.tar.gz
+curl -LO https://github.com/nizartuanku/attack-surface-monitor/releases/download/v0.1.6/SHA256SUMS
 sha256sum -c SHA256SUMS
 tar xzf asm-free-0.1.6-linux-amd64.tar.gz && ./asm
 ```
