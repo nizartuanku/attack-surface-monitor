@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-23
+
+- **Reports: free edition now watermarked; scheduled and comparison reports in Pro; white-label in Team.** Attack Surface Monitor had no report before this release, so nothing that worked in 0.1.6 is taken away. The domain limit, scan interval and history of every edition are unchanged.
+- **New: the attack surface report**, as PDF or HTML. It lists every monitored domain, every exposure that needs attention with the host and port it was seen on and what to do about it, and what was resolved in the last 30 days. Dashboard links, `GET /api/report?format=html|pdf`, and `asm report export`.
+- **Free.** The report is complete and carries "Free edition · hexwardlabs.com" in the header and footer of every page.
+- **Pro and Team.** No watermark. `asm report schedule -every daily|weekly|monthly` writes the report to a folder on a schedule; a running server picks the schedule up within a minute. `asm report compare` (and `GET /api/report/compare`) shows the domains and findings added, removed or changed between the two most recent stored runs.
+- **Team.** White-label: `-report-company` and `-report-logo` replace Attack Surface Monitor and Hexward branding with your client's name and logo.
+- In the Free edition `report schedule` and `report compare` print one line with the upgrade link and exit with status 2. Nothing else is blocked.
+- Reports are rendered by `internal/reportkit` (hexward-report-kit 0.1.1), the renderer shared by the Hexward tools.
 
 ### Documentation
-- `docs/CONCEPTS.md`: the download commands now point at the `v0.1.6` release tag instead of `releases/latest`. A versioned file name behind `latest` returns 404 as soon as the next release ships; the pinned link and its `SHA256SUMS` keep working.
+- `docs/CONCEPTS.md`: the download commands now point at a release tag (`v0.2.0` in this release) instead of `releases/latest`. A versioned file name behind `latest` returns 404 as soon as the next release ships; the pinned link and its `SHA256SUMS` keep working.
 
 ## 0.1.6 — 2026-12-02
 

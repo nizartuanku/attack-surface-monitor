@@ -9,9 +9,7 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"database/sql"
-	"encoding/base64"
 	"flag"
 	"fmt"
 	"net/http"
@@ -23,8 +21,10 @@ import (
 	_ "github.com/mattn/go-sqlite3" // dev driver; release swaps to modernc.org/sqlite
 
 	"github.com/nizartuanku/attack-surface-monitor/asm"
+	"github.com/nizartuanku/attack-surface-monitor/internal/reportkit"
 	"github.com/nizartuanku/attack-surface-monitor/license"
 	"github.com/nizartuanku/attack-surface-monitor/notify"
+	"github.com/nizartuanku/attack-surface-monitor/report"
 	"github.com/nizartuanku/attack-surface-monitor/sched"
 	"github.com/nizartuanku/attack-surface-monitor/store"
 	"github.com/nizartuanku/attack-surface-monitor/web"
@@ -48,9 +48,14 @@ var asmTierLimits = map[license.Tier]license.Limits{
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "report" {
+		os.Exit(reportMain(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	listen := flag.String("listen", "127.0.0.1:8423", "dashboard listen address")
 	dbPath := flag.String("db", "asm.db", "SQLite database path")
 	licFile := flag.String("license", "asm-license.key", "license key file")
+	repCompany := flag.String("report-company", os.Getenv("ASM_REPORT_COMPANY"), "white-label reports: company name shown in place of Attack Surface Monitor (Team)")
+	repLogo := flag.String("report-logo", os.Getenv("ASM_REPORT_LOGO"), "white-label reports: PNG or JPEG logo file (Team)")
 	chf := registerChannelFlags(flag.CommandLine)
 	aiURL := flag.String("ai-assist-url", os.Getenv("ASM_AI_ASSIST_URL"), "optional hexward-ai sidecar URL for AI-narrated explanations, e.g. http://127.0.0.1:8435 (off when empty)")
 	aiKeyFile := flag.String("ai-assist-key-file", os.Getenv("ASM_AI_ASSIST_KEY_FILE"), "API key file for a dedicated AI host or your own OpenAI-compatible endpoint (Pro/Team)")
@@ -87,13 +92,22 @@ func main() {
 		}
 	}
 
-	var pub ed25519.PublicKey
-	if issuerPublicKeyB64 != "" {
-		if b, err := base64.StdEncoding.DecodeString(issuerPublicKeyB64); err == nil {
-			pub = ed25519.PublicKey(b)
-		}
+	server := web.NewServer(module.Describe(), st, scheduler, issuerPub(), *licFile)
+	server.ReportScope = hostname()
+	schedFile := schedulePath(*dbPath)
+	server.ReportDir = func() string {
+		s, _, _ := reportkit.LoadSchedule(schedFile)
+		return s.Dir
 	}
-	server := web.NewServer(module.Describe(), st, scheduler, pub, *licFile)
+	brand, brandErr := loadBranding(*repCompany, *repLogo)
+	if brandErr != nil {
+		fatal(brandErr.Error())
+	}
+	server.ReportBranding = brand
+	if !brand.Empty() && !reportkit.Allowed(server.ReportOptions().Edition, reportkit.FeatureWhiteLabel) {
+		// not fatal: reports still render, under the running edition's own header
+		fmt.Fprintln(os.Stderr, "asm: "+reportkit.UpgradeLine(report.Slug, reportkit.FeatureWhiteLabel))
+	}
 	server.ExportMeta = hfs.Meta{Product: module.Describe().ID, Version: module.Describe().Version, Host: hostname()}
 	server.ExportEvidence = chf.evidenceMode()
 
@@ -126,6 +140,7 @@ func main() {
 	if err := scheduler.Start(ctx); err != nil {
 		fatal(err.Error())
 	}
+	go reportLoop(ctx, server, schedFile, time.Minute)
 
 	httpSrv := &http.Server{Addr: *listen, Handler: server.Handler()}
 	go func() {

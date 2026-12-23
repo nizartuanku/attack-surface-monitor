@@ -57,6 +57,35 @@ Pro ($29/mo) and Team ($99/mo) licenses, each with a 14-day free trial:
 
 A license key activates instantly and validates **offline** — ASM never needs to reach our servers. An expired key never bricks the product; it simply returns to free limits.
 
+The domain limit, scan interval and history of every edition are unchanged. Reports follow the same table in every Hexward tool:
+
+| Reports | Free | Pro | Team |
+|---|---|---|---|
+| See results in the CLI and web UI | ✅ | ✅ | ✅ |
+| Export a report as PDF or HTML | ✅ with "Free edition · hexwardlabs.com" in the header and footer of every page | ✅ no watermark | ✅ no watermark |
+| Export raw data (JSON or NDJSON) | ✅ | ✅ | ✅ |
+| Scheduled reports (built-in scheduler, written to a folder) | ❌ | ✅ | ✅ |
+| Comparison reports (what changed between two runs) | ❌ | ✅ | ✅ |
+| White-label (your client's logo and company name, no Hexward branding) | ❌ | ❌ | ✅ |
+
+## Reports
+
+The attack surface report lists every monitored domain, every exposure that needs attention with the host and port it was seen on and what to do about it, and what was resolved in the last 30 days. Open it from the dashboard (**HTML report**, **PDF report**), fetch `GET /api/report?format=pdf`, or write it from a shell next to the running server:
+
+```sh
+./asm report export -db asm.db -out reports              # PDF; add -format html for HTML
+./asm report schedule -every weekly -hour 7 -out reports      # Pro and Team
+./asm report compare -out reports                             # Pro and Team
+```
+
+A Free report is complete. It carries "Free edition · hexwardlabs.com" in the header and footer of every page and nothing is cut from it. In the Free edition `report schedule` and `report compare` print one line with the upgrade link and exit; scanning, the dashboard and `report export` are not affected.
+
+`report schedule` writes the schedule next to the database (`asm.db.report-schedule.json`), and a running `asm` started with the same `-db` picks it up within a minute: daily, weekly on Monday or monthly on the 1st, at the hour you chose. Each run leaves the report and a JSON snapshot in the folder, and the last 12 runs are kept. `report compare` reads the two most recent snapshots and lists the domains and findings that were added, removed or changed. `-off` turns the schedule off.
+
+White-label (Team): add `-report-company "Acme Networks" -report-logo logo.png` to `asm` and to `asm report export`. The report then shows that name and logo and no Attack Surface Monitor or Hexward branding.
+
+Scheduled reports are written to a folder. Attack Surface Monitor does not e-mail them. The findings as raw data are in `GET /api/findings` (JSON) and `GET /api/findings/export` (NDJSON) in every edition; there is no CSV export. The PDF uses the built-in Helvetica face, so text outside Latin-1 prints as `?` there, while the HTML report has no such limit.
+
 ## Authorization
 
 By verifying a domain and scanning it, you warrant that you own it or are explicitly authorised to test it. Only add domains your organisation owns or has written permission to test. Do not point ASM at third-party infrastructure, shared hosting you don't control, or a provider's systems without their authorisation — some cloud providers also require notice before security testing. ASM does not exploit, brute-force, or run intrusive payloads: it reports exposure, it does not attack.

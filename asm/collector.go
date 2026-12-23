@@ -64,7 +64,7 @@ func (a *ASM) Describe() core.ModuleInfo {
 	return core.ModuleInfo{
 		ID:              moduleID,
 		Name:            "Attack Surface Monitor",
-		Version:         "0.1.6",
+		Version:         "0.2.0",
 		TargetKind:      "domain",
 		DefaultInterval: 24 * time.Hour, // attack surface changes slowly; be polite
 		ResolveAfter:    2,              // network flaps happen — need 2 absent scans to resolve
@@ -227,6 +227,10 @@ func mergeEvidence(base, extra map[string]any) map[string]any {
 }
 
 // normalizeDomain mirrors verify's normalization for the target layer.
+// CanonicalDomain is the stored form of a root domain as the user typed it.
+// It only normalises; unlike ValidateTarget it issues no ownership challenge.
+func CanonicalDomain(raw string) string { return normalizeDomain(raw) }
+
 func normalizeDomain(in string) string {
 	s := strings.TrimSpace(strings.ToLower(in))
 	if i := strings.Index(s, "://"); i >= 0 {
