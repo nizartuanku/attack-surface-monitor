@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the README says plainly that the email, Slack, Telegram, PagerDuty and MS Teams channels in the edition table are not in any current build. Webhook, syslog and the SIEM export are.
+
 ## 0.2.0 — 2026-12-23
 
 - **Reports: free edition now watermarked; scheduled and comparison reports in Pro; white-label in Team.** Attack Surface Monitor had no report before this release, so nothing that worked in 0.1.6 is taken away. The domain limit, scan interval and history of every edition are unchanged.

@@ -50,6 +50,8 @@ Open `http://127.0.0.1:8423`, add a domain, follow the verification instructions
 | History | 14 days | 1 year | Unlimited |
 | Support | Community | Email | Priority |
 
+**Email, Slack, Telegram, PagerDuty and MS Teams are not available.** No current Attack Surface Monitor build, free or paid, has a setting for them: every edition sends alerts by webhook and syslog, plus the SIEM export. Do not buy Pro or Team for those channels today.
+
 **Whop sells paid licences only.** Free: github.com/nizartuanku/attack-surface-monitor — this repository is the free edition, Apache-2.0, no time limit; nothing on Whop is free, so try it here first.
 
 Pro ($29/mo) and Team ($99/mo) licenses, each with a 14-day free trial:
