@@ -204,6 +204,7 @@ Environment equivalents: `ASM_AI_ASSIST_URL`, `ASM_AI_ASSIST_KEY_FILE`,
 - Passive discovery is not exhaustive: assets absent from Certificate Transparency and DNS won't be found by default. ASM shows which sources contributed so coverage is honest.
 - It sees only what's reachable from where it runs — for internal-only assets, run a separate instance inside that network segment.
 - It scans only domains you've verified.
+- **Removing a domain leaves its open findings behind in this release.** Nothing scans the domain any more, so they cannot resolve on their own: they stay open and keep counting in the dashboard and the attack surface report, also after a restart. Press **Suppress** on each of them, before or after you remove the domain.
 
 ## Built by
 
