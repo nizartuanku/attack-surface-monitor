@@ -227,7 +227,11 @@ func reportFromDB(path string, now time.Time) (reportkit.Data, error) {
 			targets = append(targets, d)
 		}
 	}
-	return report.Build(mod.Name, hostname(), recs, targets, now), nil
+	scans, err := st.ListScanStatus(mod.ID)
+	if err != nil {
+		return reportkit.Data{}, err
+	}
+	return report.WithScans(report.Build(mod.Name, hostname(), recs, targets, now), targets, scans), nil
 }
 
 // reportLoop checks once per tick whether the scheduled report is due.

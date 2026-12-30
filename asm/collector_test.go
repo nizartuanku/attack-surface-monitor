@@ -44,7 +44,7 @@ func checks(fs []core.Finding) map[string]core.Finding {
 	return m
 }
 
-// The gate: an unverified domain must NEVER be probed — Collect stays silent.
+// The gate: an unverified domain must NEVER be probed, and must say so.
 func TestCollect_UnverifiedDomainIsNeverProbed(t *testing.T) {
 	st := verify.NewMemStore()
 	probed := false
@@ -57,8 +57,8 @@ func TestCollect_UnverifiedDomainIsNeverProbed(t *testing.T) {
 		t.Fatal(err)
 	}
 	findings, err := a.Collect(context.Background(), tgt)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrNotVerified) {
+		t.Fatalf("err = %v, want ErrNotVerified: an unverified domain is not a clean one", err)
 	}
 	if len(findings) != 0 {
 		t.Fatalf("unverified domain must yield no findings, got %v", findings)

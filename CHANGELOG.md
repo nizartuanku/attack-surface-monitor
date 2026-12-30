@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.1 — 2026-12-30
+
+- **Domains that cannot be scanned no longer look clean.** When a scan failed (no discovery source answered, ownership was not proven yet), Attack Surface Monitor said nothing: the dashboard showed the domain with 0 findings, exactly like one that was scanned and had none. Now the dashboard opens with the domains that were not scanned and why, each row shows when it was last scanned, and "All clear" appears only when every domain was scanned.
+- **A failed scan is tried again after 30 seconds**, then with growing pauses of up to 15 minutes, instead of at the next scheduled scan. The service log names the domain and the reason.
+- `GET /api/targets` has new fields: `scan` (`ok`, `failed` or `pending`), `scan_error`, `last_success`, `last_attempt`, `next_try` and `failures`. `GET /api/summary` has `not_scanned` and `pending`. Existing fields are unchanged.
+- **The report names what was not scanned.** It has a "Not scanned" count and table, a warning at the top, and "not scanned" instead of "none" in the domain table. This applies to exported, scheduled and comparison reports too.
+- The database gains one table, `scan_status`. Nothing needs to be migrated, and an older release ignores it.
+- **Fixed: hosts could be skipped without a word, and their findings closed.** One host behind a firewall that drops packets takes about 45 seconds to check, and a whole scan was given 30. The hosts after it were left out of the result, and after two such scans their open ports were marked resolved although nothing had changed. A scan now has an hour, checks eight hosts at a time, and counts as failed if it still runs out of time.
+- **Fixed: a Certificate Transparency outage no longer shrinks the inventory in silence.** If crt.sh does not answer, ASM uses the names from the last good answer since it was started, and adds the note "Coverage limit: Certificate Transparency could not be read in this scan". If DNS does not answer either, the scan counts as failed.
+- **A new domain is picked up soon after you publish the proof of ownership.** ASM checks for it again at most every 15 minutes, in every edition. A restart is no longer needed.
 - Docs: the README says plainly that the custom scan interval in the edition table is not in any current build.
 - Docs: the free edition scans every 24 hours, not weekly as the README said. Honest limits explains when a new domain's ownership proof is checked.
 - Docs: Honest limits in the README now says that removing a domain leaves its open findings behind, and how to clear them.

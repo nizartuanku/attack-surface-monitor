@@ -153,6 +153,8 @@ type summaryResponse struct {
 	OpenTotal  int            `json:"open_total"`
 	Targets    int            `json:"targets"`
 	MaxTargets int            `json:"max_targets"` // 0 = unlimited
+	NotScanned int            `json:"not_scanned"` // targets whose last scan failed
+	Pending    int            `json:"pending"`     // targets still waiting for a first result
 	CanScanNow bool           `json:"can_scan_now"`
 	TargetKind string         `json:"target_kind"` // UI input placeholder hint
 }
@@ -169,7 +171,10 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	act := s.Activation()
 	lim := s.effLimits()
+	failed, pending := s.scanCounts()
 	writeJSON(w, summaryResponse{
+		NotScanned: failed,
+		Pending:    pending,
 		Product:    s.Module.Name,
 		Tier:       string(act.Tier),
 		Notice:     act.Notice,
@@ -273,16 +278,6 @@ func (s *Server) handleFindingStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
-}
-
-func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
-	targets := s.Scheduler.ListTargets(s.Module.ID)
-	type tj struct{ Raw, Canonical string }
-	out := make([]tj, 0, len(targets))
-	for _, t := range targets {
-		out = append(out, tj{Raw: t.Raw, Canonical: t.Canonical})
-	}
-	writeJSON(w, out)
 }
 
 func (s *Server) handleAddTarget(w http.ResponseWriter, r *http.Request) {

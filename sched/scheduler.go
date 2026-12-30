@@ -92,6 +92,11 @@ type Scheduler struct {
 	sem     chan struct{}
 	started bool
 
+	// status holds the last scan outcome per target (see status.go). Lock
+	// order: statMu before mu.
+	statMu sync.Mutex
+	status map[string]store.ScanStatus
+
 	// rng is guarded by mu; used only for jitter, so weak randomness is fine.
 	rng *rand.Rand
 }
@@ -110,6 +115,7 @@ func New(engine *store.Engine, cfg Config) *Scheduler {
 		engine:  engine,
 		modules: make(map[string]registration),
 		sem:     make(chan struct{}, cfg.Workers),
+		status:  make(map[string]store.ScanStatus),
 		rng:     rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 }
@@ -173,11 +179,22 @@ func (s *Scheduler) RemoveTarget(moduleID, canonical string) {
 		delete(reg.targets, canonical)
 	}
 	s.mu.Unlock()
+	s.dropStatus(moduleID, canonical)
 }
 
 // Start launches one loop goroutine per registered module. Idempotent-hostile
 // by design: calling Start twice is an error, not a silent second fleet.
 func (s *Scheduler) Start(ctx context.Context) error {
+	s.mu.Lock()
+	ids := make([]string, 0, len(s.modules))
+	for id := range s.modules {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		s.loadStatuses(id)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.started {
@@ -231,8 +248,8 @@ func (s *Scheduler) ScanNow(ctx context.Context, moduleID string) error {
 // --- internals --------------------------------------------------------------
 
 // moduleLoop wakes once per module interval and sweeps all its targets. Each
-// target's scan runs on the shared worker pool; per-target failure backoff is
-// tracked so one dead host slows only itself, never the sweep.
+// target's scan runs on the shared worker pool; a target that failed is left
+// to its own retry clock, so one dead host slows only itself, never the sweep.
 func (s *Scheduler) moduleLoop(ctx context.Context, moduleID string) {
 	defer s.wg.Done()
 
@@ -248,10 +265,6 @@ func (s *Scheduler) moduleLoop(ctx context.Context, moduleID string) {
 		interval = time.Hour
 	}
 
-	failures := make(map[string]int)     // canonical → consecutive failures
-	nextOK := make(map[string]time.Time) // canonical → earliest next attempt (backoff gate)
-	var failMu sync.Mutex
-
 	sweep := func() {
 		s.mu.Lock()
 		reg := s.modules[moduleID] // re-read: targets may have changed
@@ -259,32 +272,13 @@ func (s *Scheduler) moduleLoop(ctx context.Context, moduleID string) {
 		s.mu.Unlock()
 
 		for _, t := range targets {
-			failMu.Lock()
-			gate := nextOK[t.Canonical]
-			failMu.Unlock()
-			if time.Now().Before(gate) {
-				continue // still backing off this target
+			if s.backingOff(moduleID, t.Canonical) {
+				continue // failed recently; its own retry is scheduled
 			}
 			s.wg.Add(1)
 			go func(t core.Target) {
 				defer s.wg.Done()
-				err := s.scanOne(ctx, reg, t)
-				failMu.Lock()
-				defer failMu.Unlock()
-				if err != nil && !errors.Is(err, context.Canceled) {
-					failures[t.Canonical]++
-					backoff := s.backoffFor(failures[t.Canonical])
-					nextOK[t.Canonical] = time.Now().Add(backoff)
-					if s.OnError != nil {
-						s.OnError(ScanError{
-							Module: moduleID, Target: t, Err: err,
-							Attempt: failures[t.Canonical], NextTry: backoff,
-						})
-					}
-					return
-				}
-				failures[t.Canonical] = 0
-				nextOK[t.Canonical] = time.Time{}
+				s.scanOne(ctx, reg, t)
 			}(t)
 		}
 	}
@@ -303,8 +297,8 @@ func (s *Scheduler) moduleLoop(ctx context.Context, moduleID string) {
 	}
 }
 
-// scanOne acquires a worker slot, runs one Collect under timeout, reconciles,
-// and reports. Returns the scan error (nil on success) for backoff tracking.
+// scanOne acquires a worker slot, runs one scan and records how it ended. Every
+// scan goes through here, so none can fail unseen.
 func (s *Scheduler) scanOne(ctx context.Context, reg registration, t core.Target) error {
 	select {
 	case s.sem <- struct{}{}:
@@ -312,7 +306,13 @@ func (s *Scheduler) scanOne(ctx context.Context, reg registration, t core.Target
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	err := s.collect(ctx, reg, t)
+	s.record(ctx, reg, t, err)
+	return err
+}
 
+// collect runs one Collect under timeout, reconciles, and reports the result.
+func (s *Scheduler) collect(ctx context.Context, reg registration, t core.Target) error {
 	scanCtx, cancel := context.WithTimeout(ctx, s.cfg.ScanTimeout)
 	defer cancel()
 

@@ -112,6 +112,9 @@
   /* Targets & settings */
   .row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
   .row:last-child { border-bottom: none; }
+  .row .why { display: block; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+  .badge.notscanned { background: transparent; color: var(--serious); border: 1px solid var(--serious); white-space: nowrap; }
+  .badge.pending { background: transparent; color: var(--text-2); border: 1px solid var(--border); white-space: nowrap; }
   .row .grow { flex: 1; font-variant-numeric: tabular-nums; }
   form.add { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
   input[type=text] {
@@ -156,6 +159,8 @@
     <span class="muted" id="targetcount"></span>
   </header>
   <div id="notice" class="notice" style="display:none"></div>
+
+  <div id="scanwarn" class="notice" style="display:none"></div>
 
   <div class="tiles" id="tiles"></div>
 
@@ -271,6 +276,7 @@ function render(sum, findings, targets) {
             <div class="num">${n}</div></div>`;
   }).join("");
   $("tiles").innerHTML = tiles;
+  scanBanner(targets);
 
   // Findings list — open + acknowledged + fresh resolved, worst first.
   const visible = findings
@@ -278,7 +284,7 @@ function render(sum, findings, targets) {
     .sort((a, b) => (b.status === "open") - (a.status === "open") || sevRank(b.severity) - sevRank(a.severity));
   if (!visible.length) {
     $("findings").innerHTML =
-      `<div class="allclear"><div class="big">✅</div>All clear — nothing needs your attention.</div>`;
+      emptyFindings(targets);
   } else {
     $("findings").innerHTML = visible.map(f => `
       <div class="finding">
@@ -305,7 +311,7 @@ function render(sum, findings, targets) {
   const kind = sum.target_kind === "domain" ? "domain" : "host";
   $("targets").innerHTML = targets.length
     ? targets.map(t => `
-        <div class="row"><span class="grow">${esc(t.Canonical)}</span>
+        <div class="row"><span class="grow">${esc(t.Canonical)}${scanNote(t)}</span>${scanBadge(t)}
         <button class="ghost" onclick="removeTarget('${esc(t.Canonical)}')">Remove</button></div>`).join("")
     : `<div class="row muted">No ${kind}s yet — add your first ${kind} below.</div>`;
 
@@ -314,6 +320,44 @@ function render(sum, findings, targets) {
     const cap = sum.max_targets ? `${sum.max_targets} ${kind}${sum.max_targets === 1 ? "" : "s"}` : `unlimited ${kind}s`;
     $("licinfo").textContent = `Free edition — up to ${cap}, webhook notifications.`;
   }
+}
+
+// --- was it looked at? --------------------------------------------------------
+// Zero findings only means "clean" for a target that was scanned. These four
+// keep the difference on screen.
+const when = d => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+function scanBanner(targets) {
+  const bad = targets.filter(t => t.scan === "failed");
+  $("scanwarn").style.display = bad.length ? "" : "none";
+  if (!bad.length) return;
+  const shown = bad.slice(0, 5).map(t => `<div><b>${esc(t.Canonical)}</b>: ${esc(t.scan_error)}</div>`).join("");
+  $("scanwarn").innerHTML =
+    `<b>${bad.length} of ${targets.length} ${targets.length === 1 ? "target" : "targets"} could not be scanned.</b> ` +
+    `The numbers below say nothing current about ${bad.length === 1 ? "it" : "them"}.` + shown +
+    (bad.length > 5 ? `<div>and ${bad.length - 5} more, listed under Targets.</div>` : "");
+}
+
+function emptyFindings(targets) {
+  const bad = targets.filter(t => t.scan === "failed").length;
+  const wait = targets.filter(t => t.scan === "pending").length;
+  if (!targets.length) return `<div class="allclear muted">Nothing is being scanned yet.</div>`;
+  if (bad) return `<div class="allclear">No findings, but ${bad} of ${targets.length} not scanned. This is not an all-clear.</div>`;
+  if (wait) return `<div class="allclear muted">Waiting for the first scan of ${wait} of ${targets.length} to finish.</div>`;
+  return `<div class="allclear"><div class="big">✅</div>All clear — nothing needs your attention.</div>`;
+}
+
+function scanBadge(t) {
+  if (t.scan === "failed") return `<span class="badge notscanned">NOT SCANNED</span>`;
+  if (t.scan === "pending") return `<span class="badge pending">FIRST SCAN PENDING</span>`;
+  return "";
+}
+
+function scanNote(t) {
+  if (t.scan === "failed")
+    return `<span class="why">${esc(t.scan_error)} · last scanned: ${t.last_success ? when(t.last_success) : "never"}` +
+      `${t.next_try ? " · next try: " + when(t.next_try) : ""}</span>`;
+  return t.last_success ? `<span class="why">last scanned: ${when(t.last_success)}</span>` : "";
 }
 
 async function refreshLicense() {

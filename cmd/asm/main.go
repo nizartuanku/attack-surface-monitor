@@ -78,7 +78,14 @@ func main() {
 	engine := store.NewEngine(st)
 
 	module := asm.New(verifyStore)
-	scheduler := sched.New(engine, sched.Config{})
+	scheduler := sched.New(engine, sched.Config{ScanTimeout: asm.ScanTimeout})
+	// A scan that fails is said out loud: on the dashboard, in the report, and
+	// here for whoever reads the service log.
+	scheduler.OnError = func(e sched.ScanError) {
+		if e.WorthLogging() {
+			fmt.Fprintln(os.Stderr, "asm: "+e.String())
+		}
+	}
 	if err := scheduler.Register(module); err != nil {
 		fatal(err.Error())
 	}

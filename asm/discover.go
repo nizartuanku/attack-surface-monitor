@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,6 +36,9 @@ type Assets struct {
 	// lets the report state that limit instead of presenting a short inventory
 	// as if it were the whole attack surface.
 	Wildcards []string
+	// CTError says why Certificate Transparency could not be read; "" when it
+	// was. Subdomains issued since the last good answer are then missing.
+	CTError string
 }
 
 // ctDNSDiscoverer is the production Discoverer: Certificate Transparency (via
@@ -43,6 +47,29 @@ type ctDNSDiscoverer struct {
 	httpGet  func(ctx context.Context, url string) (string, error)
 	resolve  func(ctx context.Context, host string) bool // does it resolve?
 	ctBudget int                                         // max candidate names to resolve
+
+	// known keeps the last good Certificate Transparency answer per domain.
+	// crt.sh is often unavailable; without this, an outage would shrink the
+	// inventory to the root and close the findings of every other host.
+	mu    sync.Mutex
+	known map[string]ctAnswer
+}
+
+type ctAnswer struct{ names, wildcards []string }
+
+func (d *ctDNSDiscoverer) remember(root string, a ctAnswer) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.known == nil {
+		d.known = map[string]ctAnswer{}
+	}
+	d.known[root] = a
+}
+
+func (d *ctDNSDiscoverer) recall(root string) ctAnswer {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.known[root]
 }
 
 func newDiscoverer() *ctDNSDiscoverer {
@@ -59,12 +86,18 @@ func (d *ctDNSDiscoverer) Discover(ctx context.Context, root string) (Assets, er
 	var sources []string
 
 	// Certificate Transparency: names that ever had a cert issued.
-	names, wildcards, err := d.ctNames(ctx, root)
-	if err == nil && len(names) > 0 {
-		sources = append(sources, "certificate-transparency")
-		for _, n := range names {
-			candidates[n] = struct{}{}
+	names, wildcards, ctErr := d.ctNames(ctx, root)
+	if ctErr == nil {
+		d.remember(root, ctAnswer{names, wildcards})
+		if len(names) > 0 {
+			sources = append(sources, "certificate-transparency")
 		}
+	} else if last := d.recall(root); len(last.names) > 0 {
+		names, wildcards = last.names, last.wildcards
+		sources = append(sources, "earlier-scan")
+	}
+	for _, n := range names {
+		candidates[n] = struct{}{}
 	}
 
 	// Keep only names that currently resolve (live assets), within budget.
@@ -79,6 +112,12 @@ func (d *ctDNSDiscoverer) Discover(ctx context.Context, root string) (Assets, er
 			live[name] = struct{}{}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return Assets{}, err // names left unresolved are unknown, not gone
+	}
+	if len(live) == 0 && ctErr != nil {
+		return Assets{}, fmt.Errorf("no discovery source answered: %s does not resolve, and Certificate Transparency: %w", root, ctErr)
+	}
 	if len(live) > 0 {
 		sources = appendUnique(sources, "dns")
 	}
@@ -92,7 +131,11 @@ func (d *ctDNSDiscoverer) Discover(ctx context.Context, root string) (Assets, er
 	}
 	sort.Strings(out)
 	sort.Strings(wildcards)
-	return Assets{Hostnames: out, Sources: sources, Wildcards: wildcards}, nil
+	assets := Assets{Hostnames: out, Sources: sources, Wildcards: wildcards}
+	if ctErr != nil {
+		assets.CTError = ctErr.Error()
+	}
+	return assets, nil
 }
 
 // ctNames queries crt.sh for subject/SAN names of certs issued for the domain.

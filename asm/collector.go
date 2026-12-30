@@ -6,16 +6,19 @@
 // and exposure as a finding and lets the core do the diffing.
 //
 // The authorization gate is enforced here: a domain is not probed until its
-// ownership challenge (verify package) is satisfied. While pending, Collect is
-// silent; the pending challenge and its instructions are surfaced by the UI.
+// ownership challenge (verify package) is satisfied. While pending, Collect
+// returns ErrNotVerified, so the domain reads as "not scanned", never as clean;
+// the challenge and its instructions are surfaced by the UI.
 package asm
 
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nizartuanku/attack-surface-monitor/core"
@@ -34,6 +37,18 @@ const (
 	sevLow      = tlsprobe.SevLow
 	sevInfo     = tlsprobe.SevInfo
 )
+
+// ErrNotVerified is why a domain without a proof of ownership has no results.
+var ErrNotVerified = errors.New("ownership not proven yet: publish the DNS record or the file, and the next try picks it up")
+
+// ScanTimeout bounds one scan of one domain. A host behind a firewall that
+// drops packets costs the full dial timeout on every port (about 45 seconds),
+// so the scheduler's general default of 30 seconds is not enough for even one.
+const ScanTimeout = time.Hour
+
+// probeParallel is how many hosts of a domain are probed at once. Ports of one
+// host are still tried one after the other.
+const probeParallel = 8
 
 // ASM implements core.Collector.
 type ASM struct {
@@ -64,7 +79,7 @@ func (a *ASM) Describe() core.ModuleInfo {
 	return core.ModuleInfo{
 		ID:              moduleID,
 		Name:            "Attack Surface Monitor",
-		Version:         "0.2.0",
+		Version:         "0.2.1",
 		TargetKind:      "domain",
 		DefaultInterval: 24 * time.Hour, // attack surface changes slowly; be polite
 		ResolveAfter:    2,              // network flaps happen — need 2 absent scans to resolve
@@ -110,13 +125,13 @@ func (a *ASM) Collect(ctx context.Context, t core.Target) ([]core.Finding, error
 		return nil, err
 	}
 	if !ok {
-		return nil, nil // no challenge on record → nothing to do
+		return nil, ErrNotVerified // no challenge on record
 	}
 	if ch.State != verify.StateVerified {
 		// Re-check the challenge on this scan; flip to verified if satisfied.
 		satisfied, _, _ := a.Verifier.Satisfied(ctx, ch)
 		if !satisfied {
-			return nil, nil // still pending → stay silent, never probe
+			return nil, ErrNotVerified // still pending → never probe
 		}
 		now := a.clock()
 		ch.State = verify.StateVerified
@@ -145,7 +160,20 @@ func (a *ASM) Collect(ctx context.Context, t core.Target) ([]core.Finding, error
 			map[string]any{"wildcard": w, "root": domain, "limit": "certificate-transparency"}))
 	}
 
-	for _, host := range assets.Hostnames {
+	if assets.CTError != "" {
+		out = append(out, a.finding(domain, "asm.coverage-ct", "",
+			sevInfo,
+			"Coverage limit: Certificate Transparency could not be read in this scan",
+			"Subdomains are found through crt.sh. It did not answer, so this scan covers the root domain and the names known from an earlier scan only. ASM asks again at the next scan; if this stays, check that this server can reach https://crt.sh.",
+			map[string]any{"root": domain, "reason": assets.CTError, "limit": "certificate-transparency"}))
+	}
+
+	probed, err := a.probeAll(ctx, assets.Hostnames)
+	if err != nil {
+		return nil, err // a scan cut short must not read as "the rest is closed"
+	}
+
+	for i, host := range assets.Hostnames {
 		// Inventory: each live asset is an info finding, so a NEW subdomain shows
 		// up in the diff and a REMOVED one auto-resolves.
 		out = append(out, a.finding(domain, "asm.asset", host,
@@ -153,11 +181,7 @@ func (a *ASM) Collect(ctx context.Context, t core.Target) ([]core.Finding, error
 			"Confirm this host should be internet-facing and is accounted for.",
 			map[string]any{"host": host, "sources": assets.Sources}))
 
-		exposures, perr := a.Prober.Probe(ctx, host)
-		if perr != nil {
-			continue // one unreachable host must not fail the whole scan
-		}
-		for _, e := range exposures {
+		for _, e := range probed[i] {
 			out = append(out, a.finding(domain, "asm.exposure",
 				fmt.Sprintf("%s:%d/%s", e.Host, e.Port, e.Service),
 				e.Severity, e.Title, e.Remediation, e.Evidence))
@@ -167,6 +191,34 @@ func (a *ASM) Collect(ctx context.Context, t core.Target) ([]core.Finding, error
 				out = append(out, a.tlsFindings(ctx, domain, e.Host, e.Port)...)
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // the TLS pass ran out of time: same rule
+	}
+	return out, nil
+}
+
+// probeAll probes every host, a few at a time, and returns the exposures in the
+// order of hosts. One host that cannot be reached leaves its own slot empty and
+// does not disturb the others; running out of time fails the scan as a whole.
+func (a *ASM) probeAll(ctx context.Context, hosts []string) ([][]Exposure, error) {
+	out := make([][]Exposure, len(hosts))
+	sem := make(chan struct{}, probeParallel)
+	var wg sync.WaitGroup
+	for i, host := range hosts {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int, host string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if found, err := a.Prober.Probe(ctx, host); err == nil {
+				out[i] = found
+			}
+		}(i, host)
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

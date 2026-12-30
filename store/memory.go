@@ -8,6 +8,7 @@ type MemStore struct {
 	mu      sync.RWMutex
 	recs    map[string]Record // key: module + "\x00" + fingerprint
 	targets map[string][]memTarget
+	scans   map[string]ScanStatus // key: module + "\x00" + target
 }
 
 // NewMemStore returns an empty in-memory store.

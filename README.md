@@ -205,7 +205,9 @@ Environment equivalents: `ASM_AI_ASSIST_URL`, `ASM_AI_ASSIST_KEY_FILE`,
 - ASM finds **exposure**, not exploitable vulnerabilities — pair it with a vulnerability scanner for the "is it exploitable?" question.
 - Passive discovery is not exhaustive: assets absent from Certificate Transparency and DNS won't be found by default. ASM shows which sources contributed so coverage is honest.
 - It sees only what's reachable from where it runs — for internal-only assets, run a separate instance inside that network segment.
-- It scans only domains you've verified. The proof is checked when a scan runs, so in the free edition a new domain is picked up at the next 24-hour scan. Restart ASM after you publish the DNS record or the file, and it checks and scans at once.
+- It scans only domains you've verified. Until then a domain is listed as "not scanned". ASM looks for the proof again at most every 15 minutes, so there is no need to restart it after you publish the DNS record or the file.
+- **A domain it cannot scan is listed as "not scanned", with the reason**, and is tried again within 15 minutes. ASM does not send an alert for this: look at the dashboard, the report or the service log.
+- **After a restart, a crt.sh outage still shrinks the inventory.** The names from the last good answer are kept in memory only. If crt.sh stays down for two scans after a restart, the findings of the other hosts close until it is back. The note "Coverage limit: Certificate Transparency could not be read in this scan" tells you when this is the case.
 - **Removing a domain leaves its open findings behind in this release.** Nothing scans the domain any more, so they cannot resolve on their own: they stay open and keep counting in the dashboard and the attack surface report, also after a restart. Press **Suppress** on each of them, before or after you remove the domain.
 
 ## Built by

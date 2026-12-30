@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS targets (
     UNIQUE(module, canonical)
 );
 `
-	_, err := s.db.Exec(schema)
+	_, err := s.db.Exec(schema + scanStatusSchema)
 	return err
 }
 
