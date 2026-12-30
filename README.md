@@ -44,13 +44,15 @@ Open `http://127.0.0.1:8423`, add a domain, follow the verification instructions
 | | Free (this repo) | Pro | Team |
 |---|---|---|---|
 | Monitored domains | 1 | 10 | Unlimited |
-| Scan interval | Weekly fixed | Custom + scan-now | Custom + scan-now |
+| Scan interval | Every 24 hours, fixed | Custom + scan-now | Custom + scan-now |
 | Notifications | Webhook, syslog | + Email, Slack, Telegram | + PagerDuty, MS Teams |
 | SIEM export (Wazuh, Splunk HEC, syslog JSON/CEF, NDJSON file) | ✓ | ✓ | ✓ |
 | History | 14 days | 1 year | Unlimited |
 | Support | Community | Email | Priority |
 
 **Email, Slack, Telegram, PagerDuty and MS Teams are not available.** No current Attack Surface Monitor build, free or paid, has a setting for them: every edition sends alerts by webhook and syslog, plus the SIEM export. Do not buy Pro or Team for those channels today.
+
+**A custom scan interval is not available.** No current Attack Surface Monitor build, free or paid, has a setting for it: every edition scans every 24 hours. Pro and Team add **Scan now** to the dashboard. Do not buy Pro or Team for a custom interval today.
 
 **Whop sells paid licences only.** Free: github.com/nizartuanku/attack-surface-monitor — this repository is the free edition, Apache-2.0, no time limit; nothing on Whop is free, so try it here first.
 
@@ -203,7 +205,7 @@ Environment equivalents: `ASM_AI_ASSIST_URL`, `ASM_AI_ASSIST_KEY_FILE`,
 - ASM finds **exposure**, not exploitable vulnerabilities — pair it with a vulnerability scanner for the "is it exploitable?" question.
 - Passive discovery is not exhaustive: assets absent from Certificate Transparency and DNS won't be found by default. ASM shows which sources contributed so coverage is honest.
 - It sees only what's reachable from where it runs — for internal-only assets, run a separate instance inside that network segment.
-- It scans only domains you've verified.
+- It scans only domains you've verified. The proof is checked when a scan runs, so in the free edition a new domain is picked up at the next 24-hour scan. Restart ASM after you publish the DNS record or the file, and it checks and scans at once.
 - **Removing a domain leaves its open findings behind in this release.** Nothing scans the domain any more, so they cannot resolve on their own: they stay open and keep counting in the dashboard and the attack surface report, also after a restart. Press **Suppress** on each of them, before or after you remove the domain.
 
 ## Built by

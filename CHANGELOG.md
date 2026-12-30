@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: the README says plainly that the custom scan interval in the edition table is not in any current build.
+- Docs: the free edition scans every 24 hours, not weekly as the README said. Honest limits explains when a new domain's ownership proof is checked.
 - Docs: Honest limits in the README now says that removing a domain leaves its open findings behind, and how to clear them.
 - Docs: the README says plainly that the email, Slack, Telegram, PagerDuty and MS Teams channels in the edition table are not in any current build. Webhook, syslog and the SIEM export are.
 
