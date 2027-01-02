@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: the README says plainly that history is the same in every edition. No current build deletes old findings; the per-edition history limits in the edition table were never built.
 ## 0.2.1 — 2026-12-30
 
 - **Domains that cannot be scanned no longer look clean.** When a scan failed (no discovery source answered, ownership was not proven yet), Attack Surface Monitor said nothing: the dashboard showed the domain with 0 findings, exactly like one that was scanned and had none. Now the dashboard opens with the domains that were not scanned and why, each row shows when it was last scanned, and "All clear" appears only when every domain was scanned.
